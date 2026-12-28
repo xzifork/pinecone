@@ -150,17 +150,26 @@ struct Fixnan<O: PineOutput> {
 
 impl<O: PineOutput> Fixnan<O> {
     fn execute(&self, _ctx: &mut Interpreter<O>) -> Result<Value<O>, RuntimeError> {
-        // This is a simplified implementation
-        // A full implementation would need to track previous values across bar evaluations
-        match &self.source {
-            Value::Na => {
-                // Try to get the last non-na value from context
-                // For now, just return 0.0 as a placeholder
-                Ok(Value::Number(0.0))
-            }
-            Value::Number(n) if n.is_nan() => Ok(Value::Number(0.0)),
-            _ => Ok(self.source.clone()),
-        }
+        // Unwrap a series to its current value, so the carried value is the
+        // bar's own rather than the series it came from.
+        Ok(match &self.source {
+            Value::Series(series) => (*series.current).clone(),
+            other => other.clone(),
+        })
+    }
+
+    /// Not a `stateful` builtin: those return one value per bar, while `fixnan`
+    /// must follow its argument when a loop or a function called from several
+    /// places reaches it more than once.
+    fn carrying_value() -> Value<O> {
+        Value::BuiltinFunction(Builtin {
+            call: Rc::new(|ctx, call_args| {
+                let call_id = call_args.call_id;
+                let current = Self::builtin_fn(ctx, call_args)?;
+                Ok(ctx.carry_last_value(call_id, current))
+            }),
+            signature: Self::signature(),
+        })
     }
 }
 
@@ -322,7 +331,7 @@ pub fn register_namespace_objects<O: FullPineOutput>(
     namespaces.insert("int".to_string(), Int::<O>::builtin_value());
     namespaces.insert("float".to_string(), Float::<O>::builtin_value());
     namespaces.insert("nz".to_string(), Nz::<O>::builtin_value());
-    namespaces.insert("fixnan".to_string(), Fixnan::<O>::builtin_value());
+    namespaces.insert("fixnan".to_string(), Fixnan::<O>::carrying_value());
 
     // Register time/date functions
     for (name, func) in time::register_time_functions() {
@@ -528,25 +537,5 @@ mod tests {
         let args = vec![EvaluatedArg::Positional(Value::Number(5.0))];
         let result = Nz::builtin_fn(&mut ctx, FunctionCallArgs::without_types(args)).unwrap();
         assert_eq!(result, Value::Number(5.0));
-    }
-
-    #[test]
-    fn test_fixnan() {
-        let mut ctx = Interpreter::<DefaultPineOutput>::new();
-
-        // Test na value
-        let args = vec![EvaluatedArg::Positional(Value::Na)];
-        let result = Fixnan::builtin_fn(&mut ctx, FunctionCallArgs::without_types(args)).unwrap();
-        assert_eq!(result, Value::Number(0.0));
-
-        // Test normal value
-        let args = vec![EvaluatedArg::Positional(Value::Number(5.0))];
-        let result = Fixnan::builtin_fn(&mut ctx, FunctionCallArgs::without_types(args)).unwrap();
-        assert_eq!(result, Value::Number(5.0));
-
-        // Test NaN value
-        let args = vec![EvaluatedArg::Positional(Value::Number(f64::NAN))];
-        let result = Fixnan::builtin_fn(&mut ctx, FunctionCallArgs::without_types(args)).unwrap();
-        assert_eq!(result, Value::Number(0.0));
     }
 }

@@ -1,0 +1,24 @@
+//@version=6
+indicator("builtins/fixnan")
+// Bars: 8
+// `na` until the first valid value, then the last valid value fills each gap.
+gaps = bar_index % 3 == 1 ? close : na
+filled = fixnan(gaps)
+
+// Each call site remembers its own last value.
+other = fixnan(bar_index % 4 == 0 ? open : na)
+
+// A series without gaps passes through unchanged.
+same = fixnan(close) == close
+
+log.info(str.tostring(filled) + " " + str.tostring(other) + " " + str.tostring(same))
+
+// Expected output:
+// NaN 292 true
+// 295 292 true
+// 295 292 true
+// 295 292 true
+// 298 296 true
+// 298 296 true
+// 298 296 true
+// 301 296 true

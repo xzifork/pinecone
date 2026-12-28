@@ -644,6 +644,9 @@ pub struct Interpreter<O: PineOutput> {
     /// Lexical id of the call site currently executing (0 at top level). Scopes
     /// `var` init-once tracking to the active call site.
     current_call_id: u32,
+    /// The last non-na value seen by each `fixnan` call, keyed by (enclosing
+    /// call site, own call id) so a function called from two places keeps two.
+    last_values: FastMap<(u32, u32), Value<O>>,
     /// Counts bars executed. Stateful builtins compare against it to advance
     /// their state at most once per bar, however often their call site runs.
     bar_seq: u64,
@@ -713,6 +716,7 @@ impl<O: PineOutput> Interpreter<O> {
             function_local_state: FastMap::default(),
             var_decls_initialized: FastMap::default(),
             current_call_id: 0,
+            last_values: FastMap::default(),
             bar_seq: 0,
             broker: None,
             broker_factory: Some(Box::new(pine_broker::DefaultBrokerFactory)),
@@ -797,6 +801,17 @@ impl<O: PineOutput> Interpreter<O> {
     /// when this differs from the value it last saw.
     pub fn bar_seq(&self) -> u64 {
         self.bar_seq
+    }
+
+    /// Remember `value` for this call and return it, or, when it is na, return
+    /// the last non-na value the call saw (na if there is none yet).
+    pub fn carry_last_value(&mut self, call_id: u32, value: Value<O>) -> Value<O> {
+        let key = (self.current_call_id, call_id);
+        if is_na_operand(&value) {
+            return self.last_values.get(&key).cloned().unwrap_or(Value::Na);
+        }
+        self.last_values.insert(key, value.clone());
+        value
     }
 
     /// Set the library loader

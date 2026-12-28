@@ -1,0 +1,21 @@
+//@version=6
+indicator("builtins/fixnan_reentered")
+// Bars: 3
+// A function called from two places keeps a last value for each.
+hold(x) =>
+    filled = fixnan(close == 300 ? na : x)
+    filled
+a = hold(close)
+b = hold(open)
+
+// Every pass of a loop returns its own value, not the first one.
+looped = ""
+for i = 0 to 2
+    looped := looped + " " + str.tostring(fixnan(i * 10))
+
+log.info(str.tostring(a) + " " + str.tostring(b) + looped)
+
+// Expected output:
+// 299 297 0 10 20
+// 299 297 0 10 20
+// 301 299 0 10 20
